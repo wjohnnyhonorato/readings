@@ -1,6 +1,6 @@
 # Companion v0 — Architecture & Engineering Guide
 
-**Baseline:** revisão de 12/12/2026  
+**Baseline:** revisão consolidada de 12/12/2026 (rev. 2)  
 **Finalidade:** orientar o code agent na evolução do POC para a primeira versão produtiva do Companion.
 
 ## 1. Objetivo e premissas
@@ -14,6 +14,9 @@ O Companion é um **Scientific RCA Agent Harness**: agente de investigação de 
 | RCA SFL | Gerar ranking de hipóteses por microservice e resource_name com base nos grupos do BT. | v0 |
 | AKG MCP | Recuperar relações entre microserviços e recursos de infraestrutura. | v0 |
 | AAObs | Registrar a trajetória observável do agente a partir do StateGraph do LangGraph. | v0 |
+| Iara | Camada corporativa obrigatória de acesso a LLMs externas. | v0 |
+| Anomaly Card | Contrato estruturado oficial de saída, construído deterministicamente após validação. | v0 |
+| Final Summary | Síntese em linguagem natural via Iara a partir do card validado. | v0 |
 | incident_context | Recuperar registros de incidentes relacionados no ServiceNow (SNOW). | Futuro |
 | RCA causal | Complementar o SFL com inferência causal. | Futuro |
 | Langfuse | Observabilidade externa ao agente. | Fora do escopo |
@@ -22,6 +25,17 @@ O Companion é um **Scientific RCA Agent Harness**: agente de investigação de 
 
 Não assumir que AKG já disponibiliza componentes e ARNs: são extensões futuras. Não pressupor acesso a métricas, logs, mudanças ou saúde operacional de recursos não oferecidos pelas fontes atuais.
 
+### Princípio arquitetural e invariantes
+
+> **A LLM raciocina; o harness controla, executa e verifica.**
+
+- Preservar a entrada por `anomaly_id` e identificar cada execução por `investigation_id`.
+- Toda operação que demande LLM utiliza exclusivamente a Iara por meio de um client centralizado. Nenhum nó acessa diretamente um provider externo.
+- Tools read-only são a fonte dos fatos operacionais; interpretações da LLM são hipóteses, não fatos novos.
+- O Anomaly Card é o contrato oficial do Structured RCA Output, construído deterministicamente a partir de evidências e da proposta diagnóstica validada.
+- O resumo textual é derivado do card validado, sem alterar fatos ou introduzir evidências.
+- Novos candidatos podem surgir do SFL ou da investigação via AKG, desde que tenham origem e evidências rastreáveis.
+
 ### Orientações ao code agent
 
 - Antes de implementar, inspecionar o código existente, os contratos reais das integrações e as instruções do projeto. Reutilizar o que funciona no POC.
@@ -29,6 +43,8 @@ Não assumir que AKG já disponibiliza componentes e ARNs: são extensões futur
 - Evoluir incrementalmente, com testes do comportamento esperado e validação humana. Não reconstruir o agente nem antecipar itens futuros sem aprovação.
 - Manter a interface de consumo desacoplada do motor investigativo. Não alterar algoritmos dos produtos científicos sem tarefa específica.
 - Não confundir localização de candidato, identificação de mecanismo e confirmação de causa raiz.
+- Preservar o SDD-Fast: leitura mínima, tarefas pequenas em `CURRENT_TASK.md`, controle de escopo, validação por comportamento observável, testes e aprovação humana. Não executar o backlog automaticamente.
+- Este documento é a referência arquitetural do v0 produtivo. O `AGENTS.md` e o `README.md` anteriores ainda descrevem a primeira fatia do POC e devem ser harmonizados em tarefa própria, preservando suas regras de desenvolvimento e segurança.
 
 ## 2. Fundamentação científica — 20 trabalhos de 2026
 
@@ -95,7 +111,7 @@ A classificação não é uma meta-análise. As referências motivam decisões a
 
 ```mermaid
 flowchart TD
-    REQ[Investigation Request] --> TS
+    REQ[anomaly_id] --> TS
     subgraph H[Companion - LangGraph Agent Harness]
         subgraph A[Anomaly Context Builder]
             TS[Argos TS: janela] --> BT[Argos BT: grupos de traces]
@@ -107,16 +123,74 @@ flowchart TD
         R <--> S[Investigation State and Evidence Store]
         R --> Q[Diagnostic Quality Gate]
         Q -->|Reinvestigar se possível| R
-        Q -->|Válido ou abstenção| O[Structured RCA Output]
+        Q -->|Válido ou abstenção| O[Build Anomaly Card - Structured RCA Output]
+        O --> F[Generate Final Summary via Iara]
     end
     T <--> AKG[AKG MCP]
     T <--> ART[Resultados científicos e artefatos]
     AA[AAObs] -. observa .-> H
     GOV[Runtime Governance] -. controla .-> H
+    R -. chamadas LLM .-> L[llm.py - Iara Client]
+    F -. chamadas LLM .-> L
+    L --> IA[Iara - acesso corporativo]
+    IA --> EXT[LLMs externas autorizadas]
     O --> CLIENT[Consumidor]
+    F --> CLIENT
 ```
 
-AAObs e Runtime Governance são transversais. Existem quatro fontes investigativas principais: TS, BT, SFL e AKG. Os demais elementos são componentes de engenharia agêntica.
+AAObs, Runtime Governance e a integração de acesso à LLM via Iara são transversais. Existem quatro fontes investigativas principais: TS, BT, SFL e AKG. A Iara não é uma fonte de evidências nem um modelo: é o produto corporativo que intermedeia o acesso autorizado a modelos externos. Card e resumo são representações complementares do mesmo resultado.
+
+### 4.1. Iara — integração corporativa obrigatória de LLM
+
+A Iara é o produto do Itaú que oferece acesso a LLMs externas por meio de um client autenticado com chave de acesso específica. A permissão e a chave já existem e foram utilizadas no POC, conforme informado pelo responsável pelo projeto. Reaproveitar o client e a configuração existentes.
+
+- Usar `notebooks/poc_iara.ipynb` como referência técnica; extrair apenas a configuração e as chamadas necessárias, sem copiar o notebook inteiro para produção.
+- Centralizar a integração em `src/companion/llm.py` ou módulo equivalente existente. Os módulos de domínio não devem conhecer detalhes do provider ou da autenticação.
+- Preservar mecanismos corporativos de autenticação. Nunca registrar a chave no código, Git, prompts, estado, evidências ou AAObs.
+- Todas as chamadas à LLM — tool calling, interpretação, proposta diagnóstica, resumo e eventual verificador semântico futuro — passam pelo client da Iara. Não acessar outro provider diretamente, inclusive em caso de falha.
+- Verificar suporte real a tool calling, saídas estruturadas, identificação do modelo e métricas de uso; não presumir capabilities não demonstradas pelo client.
+- Testes unitários podem usar doubles do adaptador. Testes de integração devem exercitar a Iara autorizada quando o ambiente permitir.
+
+```mermaid
+flowchart TD
+    subgraph C[Companion - LangGraph]
+        R[ReAct Investigator] --> L[Client centralizado - llm.py]
+        F[Final Summary] --> L
+        X[Qualquer outro nó que use LLM] --> L
+    end
+    L -->|Autenticação corporativa| I[Iara]
+    I --> P[Provider externo autorizado]
+```
+
+| Componente | Uso de LLM via Iara |
+|---|---|
+| Anomaly Context Builder, TS, BT, SFL e AKG MCP | Não há chamada à LLM pelo Companion para executar essas integrações. |
+| ReAct Investigator | Sim, para decisões investigativas e proposta de diagnóstico. |
+| Hypothesis Management | A interpretação pode usar o Investigator; atualização do estado é controlada por código. |
+| Working Context, Evidence Store, Quality Gate e Anomaly Card Builder | Não no v0: processamento determinístico. |
+| Final Summary | Sim, a partir do card validado. |
+| AAObs e Runtime Governance | Não: registro e controle programático. |
+| Verificador semântico futuro | Sim, se implementado. |
+
+### 4.2. Organização do código e Tool Registry
+
+Preservar a estrutura modular definida no projeto; criar módulos apenas quando houver responsabilidade concreta. Stack: Python, uv, LangGraph, Pydantic, pytest, Iara e integração MCP do AKG; LangChain Core se necessário. Manter `main.py` pequeno.
+
+```text
+src/companion/
+├── graph.py        # StateGraph
+├── state.py        # estado e reducers
+├── models.py       # contratos tipados
+├── llm.py          # client centralizado da Iara
+├── card.py         # construção determinística do Anomaly Card
+├── prompts.py      # instruções investigativas e síntese
+└── tools/
+    ├── anomaly.py  # integrações Argos
+    ├── rca.py      # integração RCA SFL
+    └── registry.py # tools registradas
+```
+
+Estrutura de referência, não inspeção da árvore real do código. Adaptadores do AKG, contexto, hipóteses, evidências, Quality Gate e AAObs podem ganhar módulos próprios quando necessário. Reutilizar o registry central para tools com contratos explícitos e allowlist. A cadeia obrigatória TS → BT → SFL pode reutilizar os adaptadores diretamente, sem delegar sua ordem à LLM. Adicionar tools investigativas não deve exigir redesenho do ciclo ReAct.
 
 ## 5. Anomaly Context Builder
 
@@ -139,7 +213,7 @@ O BT seleciona populações condicionadas por critérios; composição de tráfe
 
 ### 6.1 Bounded ReAct
 
-Manter a técnica ReAct do POC em LangGraph, cercada por preparação e validação determinísticas. O LLM pode selecionar entidades, consultar tools, avaliar observações, revisar hipóteses e propor conclusão.
+Manter a técnica ReAct do POC em LangGraph, cercada por preparação e validação determinísticas. O LLM, acessado exclusivamente via Iara, pode selecionar entidades, consultar tools registradas, avaliar observações, revisar hipóteses e propor conclusão.
 
 ```mermaid
 flowchart LR
@@ -201,14 +275,21 @@ Utilizar estado estruturado do LangGraph com persistência e referências a arte
 ```python
 # Contrato conceitual; adaptar tipos e reducers ao projeto.
 class InvestigationState(TypedDict):
-    anomaly_context: AnomalyContext
+    anomaly_id: str
+    investigation_id: str
+    anomaly_context: AnomalyContext | None
     hypotheses: list[Hypothesis]
     evidence: list[Evidence]
     messages: list
+    errors: list[ExecutionError]
     budget: InvestigationBudget
+    proposed_rca: RCAProposal | None
     quality_result: QualityResult | None
-    final_rca: RCAResult | None
+    anomaly_card: AnomalyCard | None
+    final_summary: str | None
 ```
+
+Separar a proposta do LLM, o resultado da validação e o card oficial. Preservar `anomaly_id`, erros e resumo final do contrato anterior. Os tipos e campos são conceituais: adaptar aos modelos existentes sem criar um segundo contrato de saída concorrente com `anomaly_card`.
 
 Cada evidência precisa de identidade e proveniência próprias. Exemplo fictício:
 
@@ -240,12 +321,12 @@ Montar o Working Context com filtros e IDs em Python: escopo, candidatos, evidê
 
 ## 9. Diagnostic Quality Gate
 
-Validar deterministicamente a proposta de diagnóstico antes da publicação.
+Validar deterministicamente a proposta de diagnóstico antes da construção e publicação do Anomaly Card. A LLM propõe interpretações e candidatos; o código verifica referências, preserva fatos originais e controla os estados diagnósticos permitidos.
 
 | Verificação | Objetivo |
 |---|---|
 | Evidence IDs | Referências existem e pertencem à investigação. |
-| Entidades | Candidatos possuem origem rastreável. |
+| Entidades | Candidatos possuem origem rastreável no SFL ou nas evidências da investigação, inclusive via AKG; não exigir presença no ranking inicial. |
 | Scores e valores | Preservar valores estruturados das fontes originais. |
 | Consistência temporal | Evidências observacionais correspondem ao escopo apropriado. |
 | Schema | Resultado respeita o contrato de dados. |
@@ -277,27 +358,65 @@ Datadog LLMObs e Langfuse estão fora do escopo.
 
 **Fundamentação:** R09, R13, R14, R18.
 
-## 11. Structured RCA Output
+## 11. Structured RCA Output — Anomaly Card e Final Summary
 
-Produzir resultado estruturado, rastreável e consumível por humanos ou outros agentes. Exemplo fictício:
+Preservar o **Anomaly Card** como contrato oficial de saída estruturada. Structured RCA Output é a evolução desse card, não um segundo diagnóstico. O Quality Gate valida a proposta investigativa e o código constrói o card deterministicamente, preferencialmente com Pydantic, em `card.py`.
+
+| Seção conceitual | Responsabilidade |
+|---|---|
+| Identification | Identificadores da anomalia e da investigação. |
+| Detection | Janela, entidade afetada e sinais do Argos TS. |
+| Observed Change | Caracterização dos grupos normal e anômalo do Argos BT. |
+| Scientific RCA | Ranking original do SFL, separado do ranking final. |
+| Investigative Assessment | Status, candidatos ranqueados, mecanismos suspeitos e alternativas. |
+| Hypotheses and Evidence References | Hipóteses e IDs de evidências favoráveis e contrárias. |
+| Limitations | Lacunas e dados indisponíveis. |
+| Investigation Metadata | Referências da execução, AAObs, versões e erros pertinentes. |
+
+Preencher campos factuais diretamente dos resultados tipados e do estado validado. Registrar interpretações da LLM como hipóteses, sem confundi-las com fatos. A construção determinística não garante a correção semântica ou causal das interpretações. Campos desconhecidos permanecem nulos, ausentes ou explicitamente indisponíveis. Evoluir o schema existente sem duplicar informações.
+
+Exemplo fictício e simplificado (os IDs pressupõem evidências correspondentes):
 
 ```json
 {
+  "anomaly_id": "ARGOS-123",
   "investigation_id": "RCA-001",
-  "diagnostic_status": "candidate_identified",
-  "root_cause_candidates": [
-    {
-      "rank": 1,
-      "microservice": "payment-service",
-      "resource_name": "POST /payment",
-      "evidence_ids": ["E001", "E002"],
-      "mechanism": null
-    }
-  ],
-  "alternative_hypotheses": [],
+  "detection": {
+    "target": "checkout-route",
+    "window_start": "2026-12-01T10:00:00Z",
+    "window_end": "2026-12-01T10:15:00Z",
+    "signal": "latency"
+  },
+  "observed_change": {
+    "normal_group_ref": "BT-001-normal",
+    "anomalous_group_ref": "BT-001-anomalous"
+  },
+  "scientific_rca": {
+    "method": "SFL",
+    "ranking_ref": "rca-run-123"
+  },
+  "assessment": {
+    "diagnostic_status": "candidate_identified",
+    "root_cause_candidates": [
+      {
+        "rank": 1,
+        "hypothesis_id": "H001",
+        "microservice": "payment-service",
+        "resource_name": "POST /payment",
+        "evidence_ids": ["E001", "E002"],
+        "mechanism": null
+      }
+    ],
+    "alternative_hypotheses": []
+  },
+  "hypotheses_ref": "RCA-001-hypotheses",
   "missing_evidence": ["Database operational metrics"],
   "limitations": ["Fault mechanism not confirmed"],
-  "companion_version": "0.1.0"
+  "investigation_metadata": {
+    "companion_version": "0.1.0",
+    "aaobs_trace_ref": "TRACE-001",
+    "errors": []
+  }
 }
 ```
 
@@ -310,13 +429,21 @@ Produzir resultado estruturado, rastreável e consumível por humanos ou outros 
 
 Não declarar causa confirmada apenas com score SFL, topologia ou conclusão do LLM. Não gerar confidence score numérico sem calibração empírica. Sem telemetria adicional, o resultado pode se limitar a candidatos e linhas investigativas.
 
+### 11.1. Final Summary — síntese via Iara
+
+Após construir e validar o Anomaly Card, gerar resumo curto exclusivamente via Iara, usando o client centralizado. Responder o que aconteceu, onde, quais candidatos foram encontrados, evidências que os sustentam e limitações.
+
+Entregar ao resumidor somente o card validado, com fatos e referências necessários, não o histórico bruto. A síntese não é nova investigação: não chama ferramentas, altera ranking ou eleva status. Aplicar verificações determinísticas de integridade onde possível (IDs, entidades, valores e status); avaliar fidelidade semântica em testes e benchmark.
+
+Reservar orçamento para a chamada quando possível. Se a Iara falhar, o orçamento acabar ou o resumo violar uma invariante verificável, preservar e devolver o card válido, registrar o erro e omitir o resumo ou usar síntese determinística claramente identificada. Nunca recorrer diretamente a outro provider.
+
 ## 12. StateGraph do v0
 
 ```mermaid
 flowchart TD
-    START([START]) --> B[Build Anomaly Context]
+    START([START - anomaly_id]) --> B[Build Anomaly Context]
     B --> I[Initialize Investigation State]
-    I --> A[Investigation Agent: Bounded ReAct]
+    I --> A[Investigation Agent: Bounded ReAct via Iara]
     A -->|Tool call autorizada| T[Execute Tools]
     T --> U[Update Investigation State]
     U --> D{Orçamento e progresso permitem continuar?}
@@ -324,15 +451,18 @@ flowchart TD
     D -->|Não| Q[Diagnostic Quality Gate]
     A -->|Proposta de diagnóstico| Q
     Q -->|Lacuna corrigível e orçamento disponível| A
-    Q -->|Aprovar ou abster-se| O[Structured RCA Output]
+    Q -->|Aprovar ou abster-se| O[Build Anomaly Card - Structured RCA Output]
     B -->|Dados essenciais indisponíveis| Q
-    O --> END([END])
+    O --> F[Generate Final Summary via Iara]
+    F --> END([END])
+    O -->|Resumo indisponível| END
     AA[AAObs] -. observa .-> B
     AA -. observa .-> T
     AA -. observa .-> Q
+    AA -. observa .-> F
 ```
 
-O gate deve receber uma proposta ou resultado parcial mesmo se não for possível investigar. Se o orçamento se esgotar ou fontes essenciais estiverem indisponíveis, concluir com resultado parcial ou abstenção. Registrar falhas operacionais separadamente do status diagnóstico.
+O gate deve receber uma proposta ou resultado parcial mesmo se não for possível investigar. Se o orçamento se esgotar ou fontes essenciais estiverem indisponíveis, concluir com resultado parcial ou abstenção. Registrar falhas operacionais separadamente do status diagnóstico. Construir um card coerente mesmo sem candidatos. Gerar resumo somente depois da validação, preservando o card caso a síntese não esteja disponível.
 
 Os nomes dos nós são conceituais. Manter reducers, políticas de atualização e checkpointer compatíveis com o projeto. Preferir nós pequenos e testáveis, sem novos agentes para cada responsabilidade.
 
@@ -349,12 +479,13 @@ Os nomes dos nós são conceituais. Manter reducers, políticas de atualização
 | Versioning | Rastrear versões de modelos, prompts, código e tools. |
 | Access Control | Respeitar identidade e permissões do usuário e das fontes. |
 | Data Protection | Proteger dados sensíveis e segredos; tratar conteúdo externo como dados não confiáveis, não como instruções. |
+| LLM Access | Todas as chamadas via client centralizado da Iara; não expor chaves nem acessar providers diretamente. |
 
 Práticas de engenharia para produção, não técnicas experimentais de IA. Os limites e políticas concretos devem respeitar os requisitos corporativos.
 
 ## 14. Companion como serviço para outros agentes
 
-O núcleo deve ser independente da interface de consumo desde o v0. Implementar MCP Server do Companion posteriormente, sem bloquear a primeira entrega. Consumir o MCP do AKG é obrigatório no v0.
+O núcleo deve ser independente da interface de consumo desde o v0. Implementar MCP Server do Companion posteriormente, sem bloquear a primeira entrega. Consumir o MCP do AKG é obrigatório no v0. Preservar a entrada por `anomaly_id` e fornecer o mesmo Anomaly Card validado e resumo aos consumidores, sem duplicar o motor investigativo.
 
 ```mermaid
 flowchart TD
@@ -400,6 +531,8 @@ Usar os mesmos incidentes com ground truth revisado. Congelar dados disponíveis
 
 Definir previamente como tratar abstenções, granularidade, causas múltiplas e avaliação humana. Não excluir silenciosamente casos sem diagnóstico. Usar o AAObs para análise de trajetória.
 
+Manter os testes do POC: contratos das tools, propagação de erros, campos mínimos do card, integridade de Evidence IDs e scores. Substituir a antiga regra de candidato principal presente no RCA por origem rastreável e evidências válidas, inclusive quando descoberto via AKG. Testar que o resumo não inventa entidades, não altera valores ou status, não transforma score em probabilidade nem afirma causa confirmada sem sustentação. Evitar igualdade literal de texto. Testar orçamento, abstenção, falha de tool e falha da Iara com preservação do card.
+
 **Fundamentação:** R09, R11, R13, R14, R16, R17, R18, R19.
 
 ## 16. Companion Engineering Roadmap
@@ -411,13 +544,13 @@ Checklist de implementação e validação, não de progresso já constatado. Ma
 - [ ] **Integrar Argos TS, Argos BT e RCA SFL** — conectar os três produtos científicos, respeitar suas dependências e preservar os resultados e referências de cada execução.
 - [ ] **Integrar AKG via MCP** — consumir as tools disponíveis para explorar relações de infraestrutura, normalizando respostas e tratando falhas de consulta.
 - [ ] **Anomaly Context Builder** — executar deterministicamente TS → BT → SFL e consolidar o contexto inicial com indicadores de qualidade e limitações.
-- [ ] **Bounded ReAct com LangGraph** — manter o ciclo de decisão e execução de tools sob limites explícitos, sem engessar a estratégia investigativa.
+- [ ] **Bounded ReAct com LangGraph e Iara** — manter o ciclo investigativo sob limites explícitos, reutilizando o client autorizado centralizado da Iara para todas as chamadas à LLM, sem engessar a estratégia.
 - [ ] **Hypothesis Management simplificado** — inicializar hipóteses com o SFL, permitir novas hipóteses e registrar evidências favoráveis, contrárias e lacunas.
-- [ ] **Investigation State e Evidence IDs** — persistir estado estruturado e identificar evidências com proveniência; fornecer apenas contexto relevante ao LLM.
+- [ ] **Investigation State e Evidence IDs** — persistir estado estruturado (incluindo `anomaly_id`, hipóteses, erros, proposta, card e resumo) e identificar evidências com proveniência; fornecer apenas contexto relevante ao LLM.
 - [ ] **AAObs** — instrumentar a trajetória observável do StateGraph, registrando nós, tool calls, transições de estado, erros e motivos de encerramento.
 - [ ] **Quality Gate determinístico** — validar entidades, referências, valores, janelas, schema e limitações antes de publicar o diagnóstico.
-- [ ] **Structured RCA Output** — produzir contrato de saída com candidatos ranqueados, status diagnóstico, evidências e limitações, reutilizável por consumidores.
-- [ ] **Runtime Governance básico** — implementar permissões de leitura, orçamento, allowlist, validações, tratamento de erros, persistência e proteção de dados.
+- [ ] **Structured RCA Output — Anomaly Card e Final Summary** — construir deterministicamente o card a partir da proposta validada e das evidências, preservando ranking científico e diagnóstico investigativo; gerar resumo fiel via Iara e preservar o card se a síntese falhar.
+- [ ] **Runtime Governance básico** — implementar permissões de leitura, orçamento, allowlist do registry, validações, tratamento de erros, persistência, proteção de dados e acesso exclusivo à LLM via Iara.
 - [ ] **Benchmark inicial** — comparar SFL, Devin + AKG, ReAct simples e Companion v0 nos mesmos casos; medir acurácia, sustentação, tempo e custo.
 
 ### Próxima evolução — Ampliação investigativa (não bloquear v0)
@@ -465,7 +598,7 @@ Esses pilares descrevem a arquitetura pretendida; ganhos frente ao Devin precisa
 
 **Engenharia agêntica:** Bounded ReAct, Hypothesis Management, Evidence Store, Quality Gate, Context Engineering, Structured Output, AAObs e Runtime Governance.
 
-**Orquestração:** LangGraph. **Avaliação:** RCA Benchmark.
+**Orquestração:** LangGraph. **Acesso à LLM:** exclusivamente Iara, via client centralizado já utilizado no POC. **Saída:** Anomaly Card determinístico e Final Summary via Iara. **Avaliação:** RCA Benchmark e testes de invariantes. **Método de desenvolvimento:** SDD-Fast.
 
 Não incluir multiagentes, Tree of Thoughts, execução arbitrária de código, autoevolução em produção ou fine-tuning como requisitos do v0. Não incluir ServiceNow, RCA causal, playbooks, verificação semântica ou exposição MCP do Companion antes da primeira entrega sem decisão explícita.
 
