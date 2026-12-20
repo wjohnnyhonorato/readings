@@ -18,6 +18,12 @@ Neste documento, **LLM própria** significa partir de um modelo pré-treinado co
 
 As seções 2 a 4 descrevem o trabalho publicado pela Datadog [1–3]. A seção 5 é didática. As seções seguintes propõem uma adaptação ao Companion no contexto do Itaú. Campos, identificadores, notas e casos do Companion são exemplos sintéticos. Nenhum dado operacional do banco foi utilizado.
 
+### AITIA — proposta de nome para a LLM investigativa do Itaú
+
+**AITIA** (*AI for Technology Incident Analysis*) é o nome proposto para o futuro modelo especializado em investigação de incidentes de TI e análise de causa raiz. A inspiração vem do grego *aitía* (αἰτία), que significa **causa**. O nome remete à tarefa de explicar, com base em evidências, como uma falha produziu os sintomas observados.
+
+O Scout da Datadog é a referência de treinamento para o projeto AITIA. O Companion v0 permanece independente do AITIA e continua usando as LLMs disponíveis via Iara. No futuro, se o modelo demonstrar ganhos no benchmark e estiver disponível via Iara, o Companion e outros agentes poderão utilizá-lo.
+
 ## 2. O que a Datadog treinou
 
 | Elemento | Scout 1.0 |
