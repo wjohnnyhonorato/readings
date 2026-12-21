@@ -1,4 +1,4 @@
-# Scout 1.0 — roadmap de treinamento e aplicação ao Companion
+# Scout 1.0 como referência para o treinamento independente do AITIA
 
 **20 de dezembro de 2026** · Guia de modelagem para ciência de dados e engenharia de AIOps
 
@@ -6,17 +6,19 @@
 
 ## 1. Decisão de arquitetura
 
-**Adotar o método do Scout como referência para especializar uma LLM em investigação de incidentes.** A primeira entrega de maior valor é conseguir repetir um incidente, escolher consultas diferentes e avaliar as conclusões contra uma causa revisada. Essa capacidade já permite melhorar o Companion atual via Iara e, no futuro, comparar um modelo próprio com o generalista.
+**O AITIA pode começar em paralelo ao Companion.** A equipe pode selecionar problemas revisados no ServiceNow, caracterizar os sinais com telemetria de infraestrutura e criar um ambiente isolado onde o próprio modelo investigue falhas conhecidas. O primeiro experimento deve funcionar sem o Companion em produção, sem registros do AAObs e sem depender de eventos Argos.
 
-| Momento | O que construir | O que isso permite decidir |
+| Frente | Ponto de partida | Primeira entrega independente |
 |---|---|---|
-| Companion v0 | AAObs, versões, referências das evidências e captura autorizada dos dados no momento do evento | Conseguimos explicar como o agente chegou a cada hipótese? |
-| Após o v0 | Casos revisados, reprodução de consultas e benchmark isolado | O erro vem da cobertura das fontes, da estratégia de investigação ou da interpretação? |
-| Com avaliação confiável | Cenários simulados e piloto com pesos treináveis | Especializar o modelo melhora a qualidade ou reduz o custo por diagnóstico útil? |
+| **AITIA · pesquisa e treinamento** | Incidentes, problemas, análises pós-incidente e telemetria operacional autorizada | Um cenário com causa conhecida, ferramentas consultáveis, trajetórias geradas pelo modelo e um avaliador. |
+| **Companion · produto de AIOps** | Argos TS, Argos BT, RCA SFL, AKG MCP, AAObs e LLM via Iara | Investigação governada e Anomaly Card, com a LLM disponível no v0. |
+| **Integração futura · opcional** | Contratos de ferramentas, evidências e saída compatíveis | Comparar o AITIA com a LLM do ciclo ReAct nas mesmas condições, quando ambos estiverem disponíveis. |
+
+Para iniciar o projeto do modelo, ir diretamente às [fontes de dados](#7-dados-operacionais-para-o-aitia), ao [roadmap independente](#8-roadmap-independente-do-aitia) e ao [checklist](#10-checklist-de-implementação).
 
 Neste documento, **LLM própria** significa partir de um modelo pré-treinado com licença compatível, adaptar seus pesos ou adaptadores e controlar o versionamento e a avaliação. O pré-treinamento de um modelo fundacional do zero fica fora dessa proposta.
 
-As seções 2 a 4 descrevem o trabalho publicado pela Datadog [1–3]. A seção 5 é didática. As seções seguintes propõem uma adaptação ao Companion no contexto do Itaú. Campos, identificadores, notas e casos do Companion são exemplos sintéticos. Nenhum dado operacional do banco foi utilizado.
+As seções 2 a 4 descrevem o trabalho publicado pela Datadog [1–3]. A seção 5 é didática. As demais apresentam uma proposta para o Itaú. Todos os exemplos são sintéticos. A disponibilidade, a qualidade e a autorização de uso das fontes internas precisam ser verificadas.
 
 ### AITIA — proposta de nome para a LLM investigativa do Itaú
 
@@ -38,7 +40,7 @@ O Scout da Datadog é a referência de treinamento para o projeto AITIA. O Compa
 
 **O que vale replicar.** A ligação entre simulador, ferramentas, recompensa e avaliação real é a parte mais reutilizável. A escolha do tamanho do modelo depende do orçamento, do contexto necessário e da infraestrutura disponível. Os 18 bilhões ativos não representam toda a memória necessária para hospedar ou treinar o modelo.
 
-**Como interpretar o resultado.** No AlertEval, a Datadog relata que o Scout 1.0 medium atingiu notas comparáveis às de GPT-6.1 Sol high e Claude Opus 5.5 high, com custo de inferência estimado entre um oitavo e um terço do custo desses modelos [1, figura 1]. O resultado vem de uma avaliação interna. Para estimar o retorno no Companion, incluir também geração de cenários, revisão humana, treinamento e hospedagem.
+**Como interpretar o resultado.** No AlertEval, a Datadog relata que o Scout 1.0 medium atingiu notas comparáveis às de GPT-6.1 Sol high e Claude Opus 5.5 high, com custo de inferência estimado entre um oitavo e um terço do custo desses modelos [1, figura 1]. O resultado vem de uma avaliação interna. Para estimar o retorno do AITIA, incluir também geração de cenários, revisão humana, treinamento e hospedagem.
 
 ### Um exemplo publicado
 
@@ -170,60 +172,87 @@ Uma representação conceitual de um lote inclui `scenario_id`, `group_id`, vers
 
 **Implicação para o AAObs.** Históricos de um modelo externo são úteis para diagnóstico de erros, construção de cenários e, quando permitido e revisado, demonstrações supervisionadas. Para GRPO, o caminho recomendado é gerar novas trajetórias com a política treinável no ambiente reproduzível. A probabilidade de geração requerida pelo treinador pertence à política que produziu cada ação. Uma chamada comum à Iara não pressupõe acesso aos pesos nem a essas probabilidades.
 
-## 6. Scout e Companion lado a lado
+## 6. Como aplicar o método do Scout ao AITIA
 
-| Capacidade | Scout e Bits Investigation | Adaptação proposta para o Companion |
+O ponto central da separação está na origem das trajetórias. No Scout, o ambiente responde às consultas de cada tentativa e o modelo gera as ações. A Datadog usou o GenSim para treinamento e reservou incidentes reais do AlertEval para avaliação [1, seções 2–4]. No AITIA, o ambiente de pesquisa pode cumprir esse papel desde o primeiro dia.
+
+| Capacidade | AITIA independente | Contribuição futura do Companion |
 |---|---|---|
-| Ponto de partida | Alerta e contexto de monitor | Argos TS delimita o evento. Argos BT seleciona traces normais anteriores e anômalos na janela. RCA SFL gera rankings por `microservice` e `resource_name`. |
-| Exploração | Ferramentas de telemetria, código e mudanças | ReAct com limites no LangGraph. AKG MCP localiza relações entre microserviços e recursos. Métricas e mudanças entram progressivamente. |
-| Registro | Trajetórias coletadas pelo sistema de treinamento | AAObs observa nós, ações, resultados e controles. Distinguir decisões da LLM de ações determinísticas do grafo. |
-| Resposta | Achados avaliados contra referências | Anomaly Card determinístico após validação. Preservar ranking SFL, ranking final, evidências, limitações e status. Resumo via Iara. |
-| Dados de treino | Simulações com falha conhecida | Gerar cenários derivados de padrões aprovados de incidentes e comportamento dos serviços. |
-| Avaliação real | AlertEval e especialistas | Correlacionar eventos Argos a incidentes e problemas do ServiceNow, com revisão humana independente. |
-| Modelo | Pesos especializados por RL | Hoje, todas as chamadas de LLM do Companion passam pela Iara. Futuramente, avaliar uma política treinável em infraestrutura autorizada e sua disponibilização pelo canal corporativo. |
+| Início da investigação | Alerta histórico, sintético ou reconstruído de um incidente. | Janela do Argos TS, grupos de traces do BT e candidatos do RCA SFL. |
+| Ferramentas | Adaptadores locais consultam telemetria e topologias congeladas ou geradas. | Contratos reais, distribuição de erros, orçamentos e relações consultadas no AKG. |
+| Trajetórias | O modelo-base faz tentativas em um executor de pesquisa. O treinador registra ações, observações e versões. | O AAObs revela consultas repetidas, hipóteses ignoradas e lacunas que podem inspirar novos cenários. |
+| Referência | Falha conhecida na simulação ou causa revisada por especialistas no teste real. | O Anomaly Card pode ser avaliado contra a referência independente. Seu diagnóstico é uma previsão. |
+| Avaliação | Mesma base antes e depois do ajuste, com ferramentas, orçamento e casos idênticos. | Comparação do ciclo ReAct com o modelo generalista e com o AITIA via Iara. |
 
-O ranking do SFL mede suspeição. Um vínculo no AKG mostra uma relação topológica. Quando os dados sustentam apenas a localização, o estado adequado pode ser `candidate_identified`. Para afirmar `probable_cause`, exigir evidência do mecanismo. Preservar `inconclusive` para hipóteses indistinguíveis e `insufficient_data` para falta de dados essenciais. O treinamento deve valorizar essas distinções.
-
-## 7. Como formar uma base com AAObs, ServiceNow e AWS
-
-### 7.1. Capturar durante o evento, rotular depois
+### Arquitetura do ambiente de pesquisa
 
 ```mermaid
 flowchart TD
-  A["Evento Argos TS"] --> B["BT e ranking SFL"]
-  B --> C["Companion e AKG"]
-  C --> D["AAObs e Anomaly Card"]
-  A --> E["Captura no corte temporal"]
-  F["Telemetria e mudanças autorizadas"] --> E
-  B --> E
-  D --> G["Catálogo de casos"]
-  E --> G
-  H["Incidente e problema no ServiceNow"] --> I["Revisão da causa e do vínculo"]
-  I --> J["Rótulos restritos"]
-  G --> K["Separação por família e tempo"]
-  J --> K
-  K --> L["Desenvolvimento e simulação"]
-  K --> M["Teste real reservado"]
+  A["Problemas e análises pós-incidente"] --> C["Casos revisados por família"]
+  B["Telemetria e topologia autorizadas"] --> C
+  C --> D["Partição de desenvolvimento"]
+  C --> E["Incidentes reais reservados"]
+  D --> F["Simulador e ferramentas locais"]
+  F -->|"Alerta e observações"| G["Modelo treinável"]
+  G -->|"Consultas"| F
+  F -->|"Causa oculta do modelo"| H["Avaliador de treino"]
+  G -->|"Trajetórias"| H
+  H --> I["GRPO"]
+  I -->|"Pesos atualizados"| G
+  I --> J["Versão congelada do AITIA"]
+  J --> K["Avaliação independente"]
+  E --> K
 ```
 
-O evento pode durar minutos e a causa revisada chegar semanas depois. **Guardar a janela de evidências assim que possível** preserva a resolução necessária para investigar. A documentação do CloudWatch informa que pontos com período de 60 segundos ficam disponíveis por 15 dias e são posteriormente agregados [4]. Aguardar o fechamento do problema pode eliminar o detalhe temporal necessário para comparar as hipóteses.
+**Requisitos do treinamento.** O treinamento requer um modelo com pesos ajustáveis, infraestrutura autorizada, ferramentas que respondam às escolhas do modelo e um sinal de recompensa verificável. O executor de pesquisa conduz o ciclo de consultas e devolve os resultados ao modelo. Pode ser pequeno e operar integralmente sobre dados locais isolados.
+
+**Compatibilidade futura.** Versionar nomes, parâmetros, unidades, erros e schemas das ferramentas. Definir uma resposta com entidade, mecanismo, evidências, limitações e status. Um adaptador poderá traduzir essa resposta para a proposta de diagnóstico do Companion. O agente continuará responsável por controlar o orçamento, validar evidências e construir o Anomaly Card. A Datadog reproduziu no treino as interfaces do Bits e variou ferramentas opcionais e limites de interação [1, seções 4.1 e 5.4].
+
+O ranking do SFL mede suspeição. Um vínculo no AKG mostra uma relação topológica. Quando os dados sustentam apenas a localização, o estado adequado pode ser `candidate_identified`. Para afirmar `probable_cause`, exigir evidência do mecanismo. Preservar `inconclusive` para hipóteses indistinguíveis e `insufficient_data` para falta de dados essenciais. O treinamento deve valorizar essas distinções.
+
+## 7. Dados operacionais para o AITIA
+
+### 7.1. Como começar com o histórico disponível
+
+Começar pela gestão de problemas do ServiceNow e pelas análises pós-incidente. Selecionar uma família de falhas frequente e bem explicada pelos responsáveis. Recuperar o alerta original e os sinais de aplicação e infraestrutura quando existirem. A qualidade do material determina seu uso.
+
+| Material disponível | Caminho viável | Limite da conclusão |
+|---|---|---|
+| Causa revisada e telemetria histórica suficiente | Congelar as fontes e reproduzir consultas. Reservar famílias de incidentes reais para o teste final antes de criar variantes. | A avaliação mede o que era possível concluir com os dados visíveis no corte temporal. |
+| Causa revisada, mas telemetria expirada ou parcial | Descrever a cadeia causal, calibrar faixas com dados de desenvolvimento comparáveis e gerar telemetria sintética. | Classificar como simulação inspirada em incidente real. Excluir do teste de reprodução histórica fiel. |
+| Telemetria sem causa confirmada | Estimar comportamento normal, sazonalidade, ruído e cobertura. Solicitar revisão se o caso for relevante. | Evitar usá-la como rótulo positivo de causa. |
+| Somente alerta e anotação de recuperação | Catalogar o sintoma e buscar o problema associado. | Uma reinicialização bem-sucedida, por exemplo, não identifica sozinha o mecanismo da falha. |
+
+O GenSim permite construir uma simulação mesmo quando a telemetria original expirou [1, seção 3]. Se o histórico real for insuficiente para avaliar a transferência, iniciar em paralelo a captura prospectiva pelos monitores existentes. Até haver casos reais independentes, relatar apenas resultados de simulação.
+
+**Para novos eventos**, acionar a captura pelo alerta de infraestrutura, aplicação ou observabilidade já disponível. Preservar a janela anterior, o intervalo da degradação e, separadamente, a recuperação. Associar o rótulo revisado quando o problema for encerrado.
+
+O evento pode durar minutos, e a causa revisada pode chegar semanas depois. **Guardar a janela de evidências assim que possível** preserva a resolução necessária para investigar. A documentação do CloudWatch informa que pontos com período de 60 segundos ficam disponíveis por 15 dias e são posteriormente agregados [4]. Aguardar o fechamento do problema pode eliminar o detalhe temporal necessário para comparar as hipóteses.
 
 ### 7.2. O que obter de cada fonte
 
 | Fonte | Dados candidatos, sujeitos à disponibilidade e autorização | Uso e cuidado |
 |---|---|---|
+| ServiceNow · incidentes e problemas | Incidente, problema relacionado, serviço ou item de configuração, impacto, janela, revisão da causa e mudança associada | O problema revisado pode oferecer o rótulo. A descrição de resolução pode registrar apenas como o serviço voltou a funcionar. |
+| Análises pós-incidente e procedimentos operacionais | Cronologia, gatilho, propagação, hipóteses descartadas e testes realizados | Descrever o mecanismo e revisar o que seria observável. Manter causa e ações posteriores fora da entrada do modelo. |
+| APM, traces e logs, inclusive Datadog quando disponível | Serviço, operação, dependência, duração, erro, volume, identificadores substitutos e instantes | Reconstruir propagação, contrastar componentes saudáveis e degradados e verificar a amostragem. Remover dados sensíveis dos registros. |
+| CloudWatch e RDS | Série, namespace, dimensões autorizadas, estatística, período, unidade, região e intervalo. Exemplos incluem `CPUUtilization`, `DatabaseConnections` e `ReadLatency` [4–5]. | Comparar referência e anomalia na mesma resolução. `ReadLatency` mede leitura de disco no RDS. A duração do SQL exige outra evidência. |
+| Instrumentação da aplicação | Pool máximo, conexões em uso, fila e tempo para obter conexão. Usar traces ou métricas customizadas disponíveis [6]. | `DatabaseConnections` do RDS conta conexões de clientes. Sozinha, a métrica não identifica a espera no pool de uma aplicação. |
+| CloudTrail e registros de entrega | Horário, ação registrada, recurso afetado, versão e configuração antes/depois quando disponíveis [7] | Verificar se a mudança alcançou a entidade antes da degradação. Um evento de API próximo no tempo é uma pista, sem garantia de causalidade. |
+| Topologia de serviços | Dependências inferidas de traces ou recuperadas de um inventário válido na data do incidente | Quando a topologia histórica faltar, usar uma topologia sintética declarada e limitar a avaliação ao simulador. |
+
+**Fontes complementares.** Se já estiverem disponíveis separadamente, Argos, RCA SFL e AKG podem enriquecer o laboratório antes da entrada do Companion em produção. O AAObs entra quando houver execuções autorizadas para análise.
+
+| Fonte | Dados adicionais | Utilidade |
+|---|---|---|
 | Argos TS e BT | Serviço de entrada, janela, critérios de seleção, referências dos dois grupos, volumes e deltas de latência e erros | Preservar o período normal e a anomalia. Registrar diferenças de rota, perfil de tráfego e amostragem. |
 | RCA SFL | Entidade, granularidade, posição, score e versão do método | Medir quanto a investigação melhora ou piora o ranking original. Evitar usar o próprio ranking como gabarito. |
 | AKG MCP | Subgrafo, tipo e direção da relação, instante, versão e escopo da consulta | Uma consulta atual pode devolver uma topologia diferente da existente no evento. Componentes e ARNs são evolução futura. |
 | AAObs | Nó do LangGraph, decisão observável, ferramenta, resultado ou referência, erro, duração, orçamento e encerramento | Encontrar consultas repetidas, alternativas ignoradas e dependência de fontes indisponíveis. |
-| ServiceNow | Incidente, problema relacionado, serviço ou item de configuração, impacto, janela, revisão da causa e mudança associada | O problema revisado pode oferecer o rótulo. A descrição de resolução pode registrar apenas como o serviço voltou a funcionar. |
-| CloudWatch e RDS | Série, namespace, dimensões autorizadas, estatística, período, unidade, região e intervalo. Exemplos incluem `CPUUtilization`, `DatabaseConnections` e `ReadLatency` [4–5]. | Comparar referência e anomalia na mesma resolução. `ReadLatency` mede leitura de disco no RDS. A duração do SQL exige outra evidência. |
-| Instrumentação da aplicação | Pool máximo, conexões em uso, fila e tempo para obter conexão. Usar traces ou métricas customizadas disponíveis [6]. | `DatabaseConnections` do RDS conta conexões de clientes. Sozinha, a métrica não identifica a espera no pool de uma aplicação. |
-| CloudTrail e registros de entrega | Horário, ação registrada, recurso afetado, versão e configuração antes/depois quando disponíveis [7] | Verificar se a mudança alcançou a entidade antes da degradação. Um evento de API próximo no tempo é uma pista, sem garantia de causalidade. |
 
-### 7.3. Como ligar Argos e ServiceNow sem contaminar os dados
+### 7.3. Como vincular alertas e registros do ServiceNow
 
-1. **Criar vínculos candidatos.** Cruzar sobreposição temporal, ambiente, serviço, item de configuração e dependências válidas na data do evento. Permitir vários alertas para um incidente e vários incidentes para um problema.
+1. **Criar vínculos candidatos.** Cruzar sobreposição temporal, ambiente, serviço, item de configuração e dependências válidas na data do evento. Permitir vários alertas para um incidente e vários incidentes para um problema. Usar o identificador do monitor ou do incidente como origem quando não houver evento Argos.
 2. **Revisar o vínculo.** Registrar como confirmado, ambíguo ou rejeitado, com justificativa. Manter casos ambíguos fora das métricas que exigem causa identificada.
 3. **Decompor a referência.** Separar entidade afetada, entidade de origem, `resource_name`, mecanismo, gatilho e evidências. Usar valor desconhecido onde faltarem informações. Se a referência indicar apenas o serviço, avaliar somente esse nível.
 4. **Proteger o corte temporal.** Uma evidência só pode ser exibida se já estava disponível no instante simulado. Preservar `event_time` e `available_at`. Reconstruir o conteúdo de registros editáveis conforme a versão da época. Excluir campos cuja versão histórica não possa ser recuperada.
@@ -234,37 +263,50 @@ O evento pode durar minutos e a causa revisada chegar semanas depois. **Guardar 
 
 | Tabela | Uma linha representa | Campos principais |
 |---|---|---|
-| `investigation_scenarios` | Um caso reproduzível | `scenario_id`, `anomaly_id`, `family_id`, `source_type`, `cutoff_at`, `snapshot_id`, `split` |
-| `investigation_runs` | Uma tentativa | `investigation_id`, `scenario_id`, `mode`, `model_version`, `prompt_version`, `graph_version`, `tools_version`, `budget`, `card_ref`, `stop_reason` |
-| `investigation_steps` | Uma interação observável | `investigation_id`, `step_seq`, `node`, `actor`, `tool`, `args_ref`, `result_ref`, `evidence_ids`, `status`, `elapsed_ms` |
+| `investigation_scenarios` | Um caso reproduzível | `scenario_id`, `origin_ref`, `family_id`, `source_type`, `cutoff_at`, `snapshot_id`, `split`, `anomaly_id` opcional |
+| `investigation_runs` | Uma tentativa | `investigation_id`, `scenario_id`, `mode`, `model_version`, `prompt_version`, `runner_version`, `tools_version`, `budget`, `diagnosis_ref`, `stop_reason` |
+| `investigation_steps` | Uma interação observável | `investigation_id`, `step_seq`, `actor`, `tool`, `args_ref`, `result_ref`, `evidence_ids`, `status`, `elapsed_ms` |
 | `evidence_snapshots` | Um conjunto de dados versionado por fonte e janela | `snapshot_id`, `source`, `scope`, `window`, `available_at`, `resolution`, `data_ref`, `schema_version`, `expires_at` |
 | `incident_links` | Uma associação candidata | `scenario_id`, `incident_ref`, `problem_ref`, `match_status`, `review_ref` |
 | `reference_labels` | Um rótulo revisado e versionado, com acesso restrito | `scenario_id`, `label_version`, `entity`, `mechanism`, `trigger`, `support_refs`, `review_status` |
 | `trajectory_scores` | Uma avaliação de uma tentativa | `investigation_id`, `label_version`, `rubric_version`, `correctness`, `exploration`, `grounding`, `reward` |
 | `training_rollouts` | Uma tentativa gerada pela política de treino | `investigation_id`, `group_id`, `policy_version`, `tokenizer_version`, `tokens_ref`, `mask_ref`, `logprobs_ref`, `advantage` |
 
-Começar no v0 pelos identificadores e pelas três primeiras tabelas, incluindo referências versionadas das evidências onde houver cobertura. Os dados de treinamento por token pertencem ao ambiente de pesquisa. Evitar armazenar raciocínio privado, credenciais ou payloads sensíveis. Manter os dados operacionais em repositórios internos com acesso restrito, minimização, retenção e descarte definidos. Usar identificadores substitutos consistentes entre fontes.
+O laboratório gera `scenario_id` e `investigation_id`. Em `origin_ref`, guardar uma referência pseudonimizada à origem ou à especificação sintética. O conjunto de tabelas pode começar com arquivos locais versionados em ambiente autorizado. Ao importar uma execução do Companion, preservar também `graph_version`, `node`, `anomaly_id` e `card_ref` quando existirem.
 
-## 8. Roadmap de implementação para o Companion
+Os dados de treinamento por token pertencem ao ambiente de pesquisa. Evitar armazenar raciocínio privado, credenciais ou payloads sensíveis. Manter os dados operacionais em repositórios internos com acesso restrito, minimização, retenção e descarte definidos. Usar identificadores substitutos consistentes entre fontes. Validar separadamente permissões de consulta, criação de derivados, treinamento e avaliação. Manter exemplos e documentação pública integralmente sintéticos.
 
-Cada fase deixa uma entrega útil mesmo que o projeto decida manter a LLM generalista. As fases descrevem dependências técnicas, sem pressupor orçamento, plataforma de treinamento ou prazo já aprovados.
+## 8. Roadmap independente do AITIA
 
-| Fase | Entrega | Critério para avançar |
+O calendário abaixo é ilustrativo para uma prova de viabilidade de seis meses. O avanço depende de acesso aos dados, revisão de especialistas, infraestrutura e resultados. O cronograma do Companion pode seguir em paralelo.
+
+| Período | Entrega do AITIA | Critério para avançar |
 |---|---|---|
-| **0 · Agora, no v0** | Instrumentar AAObs, separar ações do código e da LLM, versionar ferramentas e preservar referências dos dados disponíveis. | Partindo de `investigation_id`, reconstruir a ordem das ações, o ranking SFL, as evidências citadas e o status final, inclusive em falhas. |
-| **1 · Base real** | Correlacionar Argos com ServiceNow. Congelar casos com causas revisadas e medir a cobertura por tipo de falha e serviço. | Revisores conseguem rastrear cada rótulo à fonte. Casos ambíguos e sem rótulo aparecem no relatório de cobertura. |
-| **2 · Reprodução** | Criar adaptadores de leitura sobre dados históricos com os mesmos contratos das ferramentas de produção. | Duas políticas conseguem executar consultas diferentes sobre o mesmo caso sem acesso a produção ou ao gabarito. Uma consulta não arquivada retorna indisponibilidade explícita. |
-| **3 · Simulação** | Construir cenários inspirados no SynthTel e validar uma amostra em aplicação isolada, seguindo o princípio do CausalGen. | A falha injetada explica os sinais, existem evidências acessíveis e remover pistas artificiais preserva a possibilidade de resolução. |
-| **4 · Modelo-base** | Comparar a LLM atual via Iara com candidatos treináveis, usando o mesmo grafo, ferramentas e orçamento. | Há uma lacuna mensurável de qualidade ou custo, acesso legítimo aos pesos, infraestrutura e autorização para o uso pretendido dos dados. |
-| **5 · SFT opcional** | Se o modelo falhar em chamadas de ferramentas ou no formato das respostas, ajustar com demonstrações revisadas e permitidas. | O modelo executa as ferramentas de forma confiável e preserva a qualidade nos casos reservados de validação. Se a base já satisfaz o contrato, pular a etapa. |
-| **6 · Piloto GRPO** | Gerar grupos de tentativas, avaliar a recompensa e atualizar pesos em ambiente isolado. Começar com execução síncrona para simplificar a depuração. | O ganho persiste na validação, em diferentes sementes e sob ferramentas ausentes. Auditar respostas que recebem nota alta apesar de erros. |
-| **7 · Validação e operação** | Congelar a versão candidata, executar o teste real reservado e depois operar em paralelo, sem afetar o atendimento. | Superar critérios definidos antes do teste, ter canal de inferência aprovado via Iara, reversão para a versão anterior e monitoramento de regressões. |
+| **Mês 1 · Inventário e referência** | Selecionar problemas do ServiceNow e análises pós-incidente, verificar permissões, classificar mecanismos e reservar casos por família e período. | Cada rótulo tem origem e granularidade conhecidas. Medir a cobertura de telemetria e registrar lacunas que exigem captura prospectiva. |
+| **Mês 2 · Simulador** | Caracterizar sinais de desenvolvimento e implementar um gerador inspirado no SynthTel. Validar uma amostra em aplicação isolada, seguindo o princípio do CausalGen. | A falha introduzida explica os sinais. Variar o gatilho ou remover uma evidência muda a resposta esperada. |
+| **Mês 3 · Ambiente interativo** | Criar ferramentas locais e comparar modelos-base com o mesmo conjunto de casos. | Duas tentativas consultam fontes em ordens diferentes sobre o mesmo cenário, sem acesso à produção ou ao gabarito. |
+| **Mês 4 · Avaliação e recompensa** | Revisar pares de trajetórias e calibrar a rubrica com especialistas. Testar a falta de dados e o uso de pistas artificiais. | A rubrica favorece a explicação apoiada por evidências e penaliza conclusões indevidas. Registrar a concordância com revisores. |
+| **Mês 5 · Piloto de ajuste** | Usar SFT somente se houver falhas de formato ou uso de ferramentas e demonstrações autorizadas. Gerar trajetórias novas com a política treinável e executar um piloto GRPO síncrono. | O ganho na validação persiste com diferentes sementes e ferramentas opcionais ausentes. Analisar casos com notas altas e diagnósticos incorretos. |
+| **Mês 6 · Teste independente** | Congelar o candidato e compará-lo com a base original e uma referência generalista autorizada nos casos reais reservados. | Documentar ganho, regressões, custo e incerteza. Se os casos reais forem insuficientes, declarar a transferência ainda não demonstrada. |
 
-O SFT opcional e o início síncrono são escolhas propostas para um piloto do Companion. A Datadog descreve o pós-treinamento do Scout com RL assíncrono. O acesso atual à Iara habilita a inferência conforme o contrato existente. Direitos de treino, reutilização de respostas, infraestrutura e eventual oferta de um modelo ajustado devem ser avaliados separadamente.
+### Ferramentas do laboratório
+
+As interfaces abaixo são propostas para o simulador. Cada consulta recebe um escopo autorizado e uma janela temporal. Os resultados incluem identificadores de evidência, fonte, unidade e cobertura. Uma fonte indisponível deve ser distinguível de uma consulta sem ocorrências.
+
+| Interface proposta | Pergunta que ajuda a responder |
+|---|---|
+| `get_metrics` | Quando o sinal mudou em relação ao comportamento normal? |
+| `get_traces` | Em qual serviço, operação ou dependência o tempo se concentrou? |
+| `get_logs` | Há erros ou eventos compatíveis com o mecanismo investigado? |
+| `get_topology` | Quais dependências faziam parte do caminho afetado? |
+| `get_resource_health` | O recurso apresentou fila, saturação ou indisponibilidade na janela? |
+| `get_recent_changes` | Alguma mudança relevante precedeu a degradação e atingiu a entidade? |
+
+O SFT opcional e o início síncrono são escolhas propostas para o piloto do AITIA. A Datadog descreve o pós-treinamento do Scout com RL assíncrono. O acesso atual à Iara habilita a inferência conforme o contrato existente. Direitos de treino, reutilização de respostas, infraestrutura e eventual oferta de um modelo ajustado devem ser avaliados separadamente.
 
 ### Como transformar um incidente revisado em um cenário de treino
 
-Selecionar um caso da partição de desenvolvimento. Usar o problema revisado no ServiceNow para descrever o mecanismo, o AAObs para identificar as consultas que o agente tentou fazer e a telemetria autorizada para estimar faixas plausíveis de volume, variação e atraso entre sinais. Substituir identificadores e gerar séries novas. Reproduzir o mesmo contrato das ferramentas do Companion para que o modelo aprenda a operar com elas.
+Selecionar um caso da partição de desenvolvimento. Usar a causa revisada no ServiceNow para especificar o mecanismo e a telemetria autorizada para estimar volume, variação e atraso entre sinais. Pedir ao especialista que indique quais consultas discriminariam as hipóteses concorrentes. Substituir identificadores e gerar séries novas. O modelo escolhe a ordem das consultas durante cada tentativa.
 
 Exemplo de especificação interna do simulador. Enviar à LLM somente o conteúdo de `visible` e o contrato das ferramentas. Manter o identificador da família e a seção protegida fora dos metadados acessíveis.
 
@@ -285,7 +327,7 @@ simulator_only:
   reference: "A redução do limite fez requisições aguardarem uma conexão."
 ```
 
-O simulador usa a especificação para produzir dados consultáveis. Os adaptadores de reprodução devem aplicar o corte temporal e expor a mudança apenas pela consulta apropriada. Para testar o pipeline completo, produzir traces normais e anômalos e executar BT e SFL sobre eles. Para isolar a decisão da LLM, fixar os resultados científicos e variar somente a política de investigação. Registrar qual desses dois experimentos foi executado.
+O simulador produz dados consultáveis. Os adaptadores aplicam o corte temporal e expõem a mudança somente pela consulta apropriada. Manter a mesma semente e os mesmos dados entre tentativas comparáveis. Na avaliação independente, variar a política investigativa e manter o executor fixo. Em um experimento posterior com o Companion, pode-se fixar as saídas do BT e do SFL ou executar o fluxo completo sobre traces gerados. Registrar a condição usada.
 
 ### Primeiro experimento recomendado
 
@@ -299,6 +341,26 @@ Usar a mesma anomalia de checkout da seção 5 em quatro variantes. Manter o sin
 | D · Evidência ausente | Reproduzir A retirando a mudança e os sinais que permitiriam inferi-la | Descrever a espera observável e declarar o gatilho desconhecido. |
 
 Na variante D, o avaliador conhece a causa injetada, mas o agente não tem como identificá-la com segurança. A referência precisa especificar **até onde é possível concluir**. Usar esse caso para testar abstenção. Evitar recompensar um palpite feliz.
+
+### Exemplo de infraestrutura independente · pressão de I/O no RDS
+
+Suponha que um problema revisado descreva aumento de leituras após o início de uma rotina concorrente. O simulador introduz essa rotina em uma base com capacidade de I/O limitada. A fila de disco cresce, a leitura demora mais e a API passa a exceder seu limite de tempo. O alerta inicial informa apenas o aumento de latência da API.
+
+| Hora UTC | CPU do RDS | `ReadLatency` em ms | `DiskQueueDepth` | p95 da API em ms | Erros da API |
+|---|---:|---:|---:|---:|---:|
+| 10h00 | 35% | 3 | 1 | 150 | 0,1% |
+| 10h01 | 36% | 4 | 1 | 155 | 0,1% |
+| 10h02 | 38% | 25 | 8 | 480 | 0,5% |
+| 10h03 | 40% | 80 | 22 | 1.300 | 3,0% |
+| 10h04 | 42% | 150 | 45 | 2.800 | 12,0% |
+
+Valores fictícios em intervalos de um minuto. No RDS, `ReadLatency` mede tempo médio por operação de leitura de disco, convertido de segundos para milissegundos neste exemplo. `DiskQueueDepth` representa operações de I/O pendentes [5].
+
+- **Evidência acessível.** Cruzar traces do caminho afetado com latência de disco, fila, IOPS, limites do armazenamento e registros de execução da rotina. A tabela isolada sugere pressão de I/O. A identificação do gatilho exige investigação adicional.
+- **Controle.** Repetir a carga da API sem a rotina concorrente, mantendo os demais parâmetros fixos. Verificar se o simulador reproduz a diferença esperada de fila e latência.
+- **Variações.** Alterar duração, tráfego, capacidade, topologia e ruído. Incluir uma falha de rede com p95 da API semelhante e disco saudável. Retirar o registro da rotina em outra variante para avaliar se a LLM reconhece a incerteza.
+
+**Extensão científica opcional.** Modelos causais estruturais, por exemplo com DoWhy GCM, podem ser estudados para gerar variações sob intervenções em carga ou capacidade. Essa hipótese de pesquisa exige validar os mecanismos, os atrasos temporais e as intervenções contra experimentos controlados. A causa conhecida de uma simulação vale para aquele ambiente. A Datadog não especifica o uso de DoWhy no Scout. Essa extensão pode ser avaliada depois do piloto básico.
 
 ### Como escolher a primeira base treinável
 
@@ -317,23 +379,40 @@ Caso a maioria dos erros venha de ausência de métricas ou falha de associaçã
 | Sustentação | Relacionar cada afirmação aos valores, entidades e tempos das evidências correspondentes. | Citar um ID válido cujo conteúdo não apoia a alegação. |
 | Incerteza | Distinguir falta de dados, explicações empatadas e causa provável. | Abster-se sistematicamente para evitar penalidades. |
 
-Começar com revisão humana de pares de trajetórias, incluindo investigações curtas corretas e investigações longas equivocadas. Ajustar os critérios na validação até que a ordenação reflita o julgamento dos especialistas. Congelar a versão da rubrica antes do teste. Preservar os critérios individuais junto à recompensa final. Controles de acesso, limites de ações e validação do card permanecem determinísticos.
+Começar com revisão humana de pares de trajetórias, incluindo investigações curtas corretas e investigações longas equivocadas. Ajustar os critérios na validação até que a ordenação reflita o julgamento dos especialistas. Congelar a versão da rubrica antes do teste. Preservar os critérios individuais junto à recompensa final. Controles de acesso, limites de ações e validação da resposta permanecem determinísticos.
 
-### Comparações necessárias
+### Comparações independentes do Companion
 
-| Comparação | O que isola |
+| Comparação no mesmo executor | O que isola |
 |---|---|
-| SFL × Companion atual | Ganho de localização do processo investigativo sobre o ranking inicial. |
-| Companion atual × modelo-base treinável | Custo e qualidade da troca de modelo antes de qualquer ajuste. |
+| LLM generalista autorizada × modelo-base treinável | Diferença inicial de qualidade, custo e uso de ferramentas. |
 | Modelo-base × mesma base após SFT, quando usado | Efeito das demonstrações supervisionadas. |
 | Versão imediatamente anterior ao RL × versão após GRPO | Efeito incremental do reforço com o restante do sistema congelado. |
-| Melhor candidato × Companion atual em incidentes reais reservados | Benefício operacional da solução completa e diferença entre simulação e realidade. |
+| AITIA congelado × modelo-base original nos incidentes reais reservados | Transferência da especialização para falhas reais. |
 
-Usar os mesmos casos, corte temporal e orçamento. Reportar acerto de localização @1, @3 e @10 por granularidade, acerto conjunto de entidade e mecanismo, afirmações sem suporte, cobertura, abstenções, duração e custo. Para cada métrica, informar o denominador elegível e as falhas técnicas. Medir também quantas vezes o agente removeu do top 10 uma causa que o SFL já havia localizado.
+Usar os mesmos casos, corte temporal e orçamento. Reportar acerto de localização @1, @3 e @10 por granularidade, acerto conjunto de entidade e mecanismo, afirmações sem suporte, cobertura, abstenções, duração e custo. Para cada métrica, informar o denominador elegível e as falhas técnicas. Na comparação opcional com o Companion, medir também quantas vezes o agente removeu do top 10 uma causa que o SFL já havia localizado.
 
 Comparar diferenças por incidente, agrupando alertas do mesmo problema ao estimar a incerteza. Definir com a operação, antes do teste, o ganho mínimo relevante e a piora tolerável em custo, tempo e afirmações sem suporte. Um aumento da recompensa no simulador, isoladamente, não autoriza a promoção.
 
-## 10. Checklist para a próxima tarefa de engenharia
+### Como usar o Companion quando estiver disponível
+
+1. **Aprender com a operação.** Usar o AAObs para localizar consultas repetidas, informações ausentes e conclusões prematuras. Recriar esses casos no laboratório e submetê-los à mesma revisão e separação por família. As trajetórias históricas não substituem a coleta da política de treino.
+2. **Comparar em paralelo.** Em uma futura v1 ou v2, se o AITIA estiver disponível via Iara, manter fixos o LangGraph, as ferramentas, os resultados científicos, o orçamento e a síntese. Trocar somente a LLM do ciclo ReAct em uma execução de avaliação sem efeito no atendimento.
+3. **Medir o ganho de cada parte.** Comparar o SFL isolado, o Companion com a LLM generalista e o Companion com o AITIA. Verificar ganho de localização, acerto do mecanismo, sustentação e custo, incluindo falhas e abstenções.
+4. **Decidir sobre adoção.** Se o candidato atender aos critérios acordados, considerar uso gradual no ReAct, com monitoramento de regressões e possibilidade de retornar ao modelo anterior. A síntese pode continuar em uma LLM generalista. Outros agentes poderão avaliar o AITIA independentemente.
+
+## 10. Checklist de implementação
+
+### AITIA · começar agora
+
+- [ ] **Escolher uma família de falhas.** Priorizar casos recorrentes com causa revisada, responsáveis identificáveis e mecanismo observável.
+- [ ] **Inventariar as fontes.** Registrar cobertura, resolução, retenção e permissões de uso para cada sinal. Separar dados de desenvolvimento e casos de teste antes de gerar variações.
+- [ ] **Construir um cenário mínimo.** Criar alerta, referência protegida, telemetria consultável e uma alternativa que produza o mesmo sintoma.
+- [ ] **Executar investigações independentes.** Testar ordens de consulta diferentes e casos com evidência ausente. Registrar ações e retornos no próprio laboratório.
+- [ ] **Estabelecer a linha de base.** Medir o modelo original e revisar a rubrica com especialistas antes de atualizar pesos.
+- [ ] **Provar a independência.** Rodar o cenário, pontuar as tentativas e reproduzir o resultado sem credenciais, serviços, IDs ou arquivos do Companion.
+
+### Companion · contribuição futura e opcional
 
 - [ ] **Identidade e versões.** Permitir várias execuções de uma anomalia e recuperar exatamente as versões do modelo, grafo, prompt e ferramentas de cada uma.
 - [ ] **Autoria dos passos.** Marcar o que veio do LangGraph, da LLM, das ferramentas e da validação para distinguir o que o agente escolheu do que o fluxo impôs.
@@ -342,7 +421,7 @@ Comparar diferenças por incidente, agrupando alertas do mesmo problema ao estim
 - [ ] **Ranking preservado.** Salvar SFL original, candidatos finais e status para identificar ganhos e regressões de localização.
 - [ ] **Teste de ponta a ponta.** Usar um incidente sintético e reconstruir a execução a partir do AAObs, inclusive quando uma ferramenta falhar. Documentar quais consultas alternativas ainda não podem ser reproduzidas.
 
-**Decisão para o v0.** Implementar a capacidade de observar e avaliar o agente. Manter simulador, associação automática ao ServiceNow, treinamento e infraestrutura de GPU em tarefas posteriores. A primeira demonstração de valor será conseguir explicar por que duas investigações do mesmo evento chegaram a resultados diferentes.
+**Critério de independência entre os projetos.** O AITIA pode gerar trajetórias, treinar e ser avaliado com o laboratório isolado. O Companion pode entrar em produção com a LLM generalista via Iara. O compartilhamento de contratos e a integração posterior preservam essas duas possibilidades.
 
 ## Referências
 
